@@ -2499,7 +2499,16 @@ void UI::Render()
                             }
 
                             if(ImGui::Checkbox("Background image", &background_image))
-                                DefaultRenderer->LoadBackgroundImage(live_conf.background_image_path);
+                            {
+                                if(render_mode == VisualizerHandler::Legacy)
+                                    DefaultRenderer->LoadBackgroundImage(live_conf.background_image_path);
+
+                                if(render_mode == VisualizerHandler::GPU)
+                                   GPU_Renderer->LoadBgImage(live_conf.background_image_path);
+                            }
+
+                            if(render_mode == VisualizerHandler::GPU)
+                                GPU_Renderer->draw_bg_img = live_conf.background_image;
 
                             live_conf.background_image = background_image;
 
@@ -2527,7 +2536,12 @@ void UI::Render()
                                     live_fd_state.bg_image_path     = ImGuiFileDialog::Instance()->GetCurrentPath();
                                     FileDialogState::save(live_fd_state);
 
-                                    DefaultRenderer->LoadBackgroundImage(live_conf.background_image_path);
+
+                                    if(render_mode == VisualizerHandler::Legacy)
+                                        DefaultRenderer->LoadBackgroundImage(live_conf.background_image_path);
+    
+                                    if(render_mode == VisualizerHandler::GPU)
+                                       GPU_Renderer->LoadBgImage(live_conf.background_image_path);
                                 }
 
                                 ImGuiFileDialog::Instance()->Close();

@@ -1,13 +1,21 @@
 #include <algorithm>
 #include <cmath>
 
+#include <SDL3_image/SDL_image.h>
+
 #include <backend_render/imgui_impl_sdlgpu3.h>
 
 #include "SDL_gpu_renderer.h"
+
 #include "shaders/note_fs.h"
 #include "shaders/note_vs.h"
+
 #include "shaders/keyboard_vs.h"
 #include "shaders/keyboard_fs.h"
+
+#include "shaders/bg_vs.h"
+#include "shaders/bg_fs.h"
+
 #include "../../globals.h"
 #include "../../logger.h"
 #include "../ui.h"
@@ -92,10 +100,10 @@ SDL_GPURenderer::SDL_GPURenderer(SDL_Window *window)
     notePipeline = SDL_CreateGPUGraphicsPipeline(device, &pci);
     
     if(!notePipeline)
-        Log::error("", "Failed to create graphics pipeline: %s", SDL_GetError());
+        Log::error("", "Failed to create graphics pipeline for notes: %s", SDL_GetError());
 
 
-    m_kbStateBuffer = [&]{
+    kbStateBuffer = [&]{
         SDL_GPUBufferCreateInfo bci{};
         bci.usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
         bci.size  = sizeof(KbKeyStateGpu) * 128;
@@ -105,7 +113,7 @@ SDL_GPURenderer::SDL_GPURenderer(SDL_Window *window)
         SDL_GPUTransferBufferCreateInfo tci{};
         tci.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
         tci.size  = sizeof(KbKeyStateGpu) * 128;
-        m_kbStateTransfer = SDL_CreateGPUTransferBuffer(device, &tci);
+        kbStateTransfer = SDL_CreateGPUTransferBuffer(device, &tci);
     }
 
     // Piano Keyboard
@@ -121,12 +129,35 @@ SDL_GPURenderer::SDL_GPURenderer(SDL_Window *window)
     kbPci.vertex_input_state.num_vertex_attributes = 0;
     kbPci.target_info.num_color_targets            = 1;
     kbPci.target_info.color_target_descriptions    = &ctd;
-    m_kbPipeline                                   = SDL_CreateGPUGraphicsPipeline(device, &kbPci);
+    kbPipeline                                     = SDL_CreateGPUGraphicsPipeline(device, &kbPci);
 
     SDL_ReleaseGPUShader(device, kbVS);
     SDL_ReleaseGPUShader(device, kbFS);
 
-    is_init = true;
+
+    SDL_GPUShader* bgVS = LoadShaderRaw(device, bg_vs_raw, bg_vs_raw_len, SDL_GPU_SHADERSTAGE_VERTEX, "BgVS", 0, 0, 0);
+    SDL_GPUShader* bgFS = LoadShaderRaw(device, bg_fs_raw, bg_fs_raw_len, SDL_GPU_SHADERSTAGE_FRAGMENT, "BgFS", 1, 0, 0);
+    
+    SDL_GPUColorTargetDescription bgCtd{};
+    bgCtd.format = target_format;
+    
+    SDL_GPUGraphicsPipelineCreateInfo bgPci{};
+    bgPci.vertex_shader                         = bgVS;
+    bgPci.fragment_shader                       = bgFS;
+    bgPci.primitive_type                        = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    bgPci.target_info.num_color_targets         = 1;
+    bgPci.target_info.color_target_descriptions = &bgCtd;
+    
+    bg_img_pipeline = SDL_CreateGPUGraphicsPipeline(device, &bgPci);
+    
+    SDL_ReleaseGPUShader(device, bgVS);
+    SDL_ReleaseGPUShader(device, bgFS);
+    
+    if(!bg_img_pipeline)
+        Log::error("", "Failed to create bg pipeline for background image: %s", SDL_GetError());
+
+    is_init     = true;
+    draw_bg_img = false;
 }
 
 SDL_GPURenderer::~SDL_GPURenderer()
@@ -135,22 +166,22 @@ SDL_GPURenderer::~SDL_GPURenderer()
     {
         SDL_WaitForGPUIdle(device);
 
-        if(m_noteBuffer)
+        if(noteBuffer)
         {
-            SDL_ReleaseGPUBuffer(device, m_noteBuffer);
-            m_noteBuffer = nullptr;
+            SDL_ReleaseGPUBuffer(device, noteBuffer);
+            noteBuffer = nullptr;
         }
 
-        if(m_noteTransfer)
+        if(noteTransfer)
         {
-            SDL_ReleaseGPUTransferBuffer(device, m_noteTransfer);
-            m_noteTransfer = nullptr;
+            SDL_ReleaseGPUTransferBuffer(device, noteTransfer);
+            noteTransfer = nullptr;
         }
 
-        if(m_keyGeomBuffer)
+        if(keyGeomBuffer)
         {
-            SDL_ReleaseGPUBuffer(device, m_keyGeomBuffer);
-            m_keyGeomBuffer = nullptr;
+            SDL_ReleaseGPUBuffer(device, keyGeomBuffer);
+            keyGeomBuffer = nullptr;
         }
 
         if(notePipeline)
@@ -159,22 +190,38 @@ SDL_GPURenderer::~SDL_GPURenderer()
             notePipeline = nullptr;
         }
 
-        if(m_kbPipeline)
+        if(kbPipeline)
         {
-            SDL_ReleaseGPUGraphicsPipeline(device, m_kbPipeline);
-            m_kbPipeline = nullptr;
+            SDL_ReleaseGPUGraphicsPipeline(device, kbPipeline);
+            kbPipeline = nullptr;
         }
 
-        if(m_kbStateBuffer)
+        if(kbStateBuffer)
         {
-            SDL_ReleaseGPUBuffer(device, m_kbStateBuffer);
-            m_kbStateBuffer = nullptr;
+            SDL_ReleaseGPUBuffer(device, kbStateBuffer);
+            kbStateBuffer = nullptr;
         }
 
-        if(m_kbStateTransfer)
+        if(kbStateTransfer)
         {
-            SDL_ReleaseGPUTransferBuffer(device, m_kbStateTransfer);
-            m_kbStateTransfer = nullptr;
+            SDL_ReleaseGPUTransferBuffer(device, kbStateTransfer);
+            kbStateTransfer = nullptr;
+        }
+
+        if(bg_img_pipeline)
+        {
+            SDL_ReleaseGPUGraphicsPipeline(device, bg_img_pipeline);
+            bg_img_pipeline = nullptr;
+        }
+        if(bg_img_sampler)
+        {
+            SDL_ReleaseGPUSampler(device, bg_img_sampler);
+            bg_img_sampler = nullptr;
+        }
+        if(bg_img_texture)
+        {
+            SDL_ReleaseGPUTexture(device, bg_img_texture);
+            bg_img_texture = nullptr;
         }
 
         if(current_window)
@@ -188,6 +235,113 @@ SDL_GPURenderer::~SDL_GPURenderer()
     swapchainTexture = nullptr;
     target_format    = SDL_GPU_TEXTUREFORMAT_INVALID;
     present_mode     = pending_present_mode = SDL_GPU_PRESENTMODE_VSYNC;
+}
+
+void SDL_GPURenderer::LoadBgImage(std::string img_path)
+{
+    SDL_Surface* loaded = IMG_Load(img_path.c_str());
+    if(!loaded)
+    {
+        Log::error("", "Failed to load background image: %s", SDL_GetError());
+        return;
+    }
+
+    SDL_Surface* rgba = SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_ABGR8888);
+    SDL_DestroySurface(loaded);
+    if(!rgba)
+    {
+        Log::error("", "Failed to convert image surface: %s", SDL_GetError());
+        return;
+    }
+
+    const u32 w = static_cast<u32>(rgba->w);
+    const u32 h = static_cast<u32>(rgba->h);
+
+    SDL_GPUTextureCreateInfo tci{};
+    tci.type                 = SDL_GPU_TEXTURETYPE_2D;
+    tci.format               = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM; // verify byte layout
+    tci.width                = w;
+    tci.height               = h;
+    tci.layer_count_or_depth = 1;
+    tci.num_levels           = 1;
+    tci.usage                = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    SDL_GPUTexture* newTex   = SDL_CreateGPUTexture(device, &tci);
+    
+    if(!newTex)
+    {
+        Log::error("", "Failed to create GPU Texture: %s", SDL_GetError());
+        SDL_DestroySurface(rgba);
+        return;
+    }
+
+    SDL_GPUTransferBufferCreateInfo tbci{};
+    tbci.usage                = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    tbci.size                 = w * h * 4;
+    SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(device, &tbci);
+    
+    if(!tb)
+    {
+        Log::error("", "Failed to create GPU transfer buffer: %s", SDL_GetError());
+        SDL_ReleaseGPUTexture(device, newTex);
+        SDL_DestroySurface(rgba);
+        return;
+    }
+
+    auto* map = static_cast<u8*>(SDL_MapGPUTransferBuffer(device, tb, false));
+    if(static_cast<u32>(rgba->pitch) == w * 4)
+    {
+        SDL_memcpy(map, rgba->pixels, tbci.size);
+    }
+    else
+    {
+        auto* srcBytes = static_cast<const u8*>(rgba->pixels);
+        for(u32 y = 0; y < h; ++y)
+            SDL_memcpy(map + y * w * 4, srcBytes + y * rgba->pitch, w * 4);
+    }
+    SDL_UnmapGPUTransferBuffer(device, tb);
+
+    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device);
+    SDL_GPUCopyPass* copy     = SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTextureTransferInfo src{};
+    src.transfer_buffer = tb;
+    
+    SDL_GPUTextureRegion dst{};
+    dst.texture = newTex;
+    dst.w = w;
+    dst.h = h;
+    dst.d = 1;
+    SDL_UploadToGPUTexture(copy, &src, &dst, false);
+    SDL_EndGPUCopyPass(copy);
+    SDL_SubmitGPUCommandBuffer(cmd);
+    SDL_ReleaseGPUTransferBuffer(device, tb);
+    SDL_DestroySurface(rgba);
+
+    SDL_GPUSamplerCreateInfo sci{};
+    sci.min_filter     = SDL_GPU_FILTER_LINEAR;
+    sci.mag_filter     = SDL_GPU_FILTER_LINEAR;
+    sci.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    sci.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    SDL_GPUSampler* newSampler = SDL_CreateGPUSampler(device, &sci);
+    
+    if(!newSampler)
+    {
+        Log::error("", "Failed to create GPU sampler: %s", SDL_GetError());
+        SDL_WaitForGPUIdle(device); // ensure upload cmd finished before releasing newTex
+        SDL_ReleaseGPUTexture(device, newTex);
+        return;
+    }
+
+    // Replace old resources safely: no in-flight cmd buffer may reference them.
+    SDL_WaitForGPUIdle(device);
+
+    if(bg_img_sampler)
+        SDL_ReleaseGPUSampler(device, bg_img_sampler);
+    
+    if(bg_img_texture)
+        SDL_ReleaseGPUTexture(device, bg_img_texture);
+
+    bg_img_texture = newTex;
+    bg_img_sampler = newSampler;
 }
 
 void SDL_GPURenderer::RequestVSync(bool enabled)
@@ -309,13 +463,13 @@ void SDL_GPURenderer::EnsureKeyGeom(u32 winW, u32 winH)
     }
 
     u32 size = sizeof(geom);
-    if(!m_keyGeomBuffer)
+    if(!keyGeomBuffer)
     {
         SDL_GPUBufferCreateInfo bci{};
         bci.usage              = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
         bci.size               = size;
-        m_keyGeomBuffer        = SDL_CreateGPUBuffer(device, &bci);
-        m_keyGeomCapacityBytes = size;
+        keyGeomBuffer          = SDL_CreateGPUBuffer(device, &bci);
+        keyGeomCapacityBytes   = size;
     }
 
     SDL_GPUTransferBufferCreateInfo tci{};
@@ -329,7 +483,7 @@ void SDL_GPURenderer::EnsureKeyGeom(u32 winW, u32 winH)
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device);
     SDL_GPUCopyPass* copy     = SDL_BeginGPUCopyPass(cmd);
     SDL_GPUTransferBufferLocation src{ tbuf, 0 };
-    SDL_GPUBufferRegion dst{ m_keyGeomBuffer, 0, size };
+    SDL_GPUBufferRegion dst{ keyGeomBuffer, 0, size };
     SDL_UploadToGPUBuffer(copy, &src, &dst, false);
     SDL_EndGPUCopyPass(copy);
     SDL_SubmitGPUCommandBuffer(cmd);
@@ -353,7 +507,7 @@ void SDL_GPURenderer::Render()
     SDL_GPUCommandBuffer* cmd_buf = SDL_AcquireGPUCommandBuffer(device);
 
     SDL_GPUTexture* target = nullptr;
-    u32 width = 0;
+    u32 width  = 0;
     u32 height = 0;
     if(!SDL_WaitAndAcquireGPUSwapchainTexture(cmd_buf, current_window, &target, &width, &height) || !target)
     {
@@ -391,47 +545,47 @@ void SDL_GPURenderer::Render()
     const f32 tplay = MidiPlayer ? static_cast<f32>(MidiPlayer->Tplay) : 0.0f;
 
     // Compute active key state from notes (GPU renderer owns this state).
-    {
-        auto toABGR = [](us_int c) -> u32
-        {
-            u32 r = (c >> 16) & 0xFF;
-            u32 g = (c >> 8) & 0xFF;
-            u32 b = (c      ) & 0xFF;
-            return 0xFF000000u | (b << 16) | (g << 8) | r;
-        };
 
-        const f32 minStart = tplay - m_maxNoteLength;
-        auto scanRange = [&](u32 begin, u32 end)
+    // Color unpacking
+    auto toABGR = [](us_int c) -> u32
+    {
+        u32 r = (c >> 16) & 0xFF;
+        u32 g = (c >> 8) & 0xFF;
+        u32 b = (c      ) & 0xFF;
+        return 0xFF000000u | (b << 16) | (g << 8) | r;
+    };
+    
+    const f32 minStart = tplay - maxNoteLength;
+    auto scanRange = [&](u32 begin, u32 end)
+    {
+        if(begin >= end)
+            return;
+        
+        auto itBegin = noteStarts.begin() + begin;
+        auto itEnd   = noteStarts.begin() + end;
+        auto lo = std::lower_bound(itBegin, itEnd, minStart);
+        auto hi = std::upper_bound(itBegin, itEnd, tplay);
+        
+        for(auto it = lo; it != hi; ++it)
         {
-            if(begin >= end)
-                return;
-            
-            auto itBegin = m_noteStarts.begin() + begin;
-            auto itEnd   = m_noteStarts.begin() + end;
-            auto lo = std::lower_bound(itBegin, itEnd, minStart);
-            auto hi = std::upper_bound(itBegin, itEnd, tplay);
-            
-            for(auto it = lo; it != hi; ++it)
+            const auto& n = notes[static_cast<u32>(it - noteStarts.begin())];
+            if(tplay < n.start + n.length)
             {
-                const auto& n = m_notes[static_cast<u32>(it - m_noteStarts.begin())];
-                if(tplay < n.start + n.length)
+                u32 k = n.key;
+                if(k < 128)
                 {
-                    u32 k = n.key;
-                    if(k < 128)
-                    {
-                        KeyPress[k] = true;
-                        u32 ci      = n.colorIndexFlags & 0xFFu;
-                        KeyColor[k] = toABGR(live_conf.channel_colors[ci % 16]);
-                    }
+                    KeyPress[k] = true;
+                    u32 ci      = n.colorIndexFlags & 0xFFu;
+                    KeyColor[k] = toABGR(live_conf.channel_colors[ci % 16]);
                 }
             }
-        };
-        scanRange(0, m_whiteNoteCount);
-        scanRange(m_whiteNoteCount, m_noteCount);
-    }
+        }
+    };
+    scanRange(0, whiteNoteCount);
+    scanRange(whiteNoteCount, noteCount);
 
     // Upload key state before the render pass (copy pass cannot be opened while a render pass is active).
-    const bool kbReady = m_kbPipeline && m_kbStateBuffer && m_kbStateTransfer;
+    const bool kbReady = kbPipeline && kbStateBuffer && kbStateTransfer;
     if(kbReady)
     {
         KbKeyStateGpu states[128];
@@ -443,13 +597,13 @@ void SDL_GPURenderer::Render()
             states[i].pad1    = 0;
         }
 
-        void* mapped = SDL_MapGPUTransferBuffer(device, m_kbStateTransfer, true);
+        void* mapped = SDL_MapGPUTransferBuffer(device, kbStateTransfer, true);
         SDL_memcpy(mapped, states, sizeof(states));
-        SDL_UnmapGPUTransferBuffer(device, m_kbStateTransfer);
+        SDL_UnmapGPUTransferBuffer(device, kbStateTransfer);
 
         SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd_buf);
-        SDL_GPUTransferBufferLocation src{m_kbStateTransfer, 0};
-        SDL_GPUBufferRegion dst{m_kbStateBuffer, 0, static_cast<u32>(sizeof(states))};
+        SDL_GPUTransferBufferLocation src{ kbStateTransfer, 0 };
+        SDL_GPUBufferRegion dst{kbStateBuffer, 0, static_cast<u32>(sizeof(states))};
         SDL_UploadToGPUBuffer(copy, &src, &dst, true);
         SDL_EndGPUCopyPass(copy);
     }
@@ -464,8 +618,19 @@ void SDL_GPURenderer::Render()
         return;
     }
 
+    // Render background image
+    if(bg_img_pipeline && bg_img_texture && bg_img_sampler && draw_bg_img)
+    {
+        SDL_BindGPUGraphicsPipeline(render_pass, bg_img_pipeline);
+        SDL_GPUTextureSamplerBinding bind{};
+        bind.texture = bg_img_texture;
+        bind.sampler = bg_img_sampler;
+        SDL_BindGPUFragmentSamplers(render_pass, 0, &bind, 1);
+        SDL_DrawGPUPrimitives(render_pass, 6, 1, 0, 0);
+    }
+
     // Draw notes before UI.
-    if(notePipeline && m_noteBuffer && m_noteCount > 0 && m_keyGeomBuffer && MidiPlayer)
+    if(notePipeline && noteBuffer && noteCount > 0 && keyGeomBuffer && MidiPlayer)
     {
         f32 tscr = static_cast<f32>(vis_Tscr);
         
@@ -475,14 +640,14 @@ void SDL_GPURenderer::Render()
         if(tscr > 0.0f)
         {
             NoteUniforms u{};
-            u.tplay = tplay;
-            u.tscr  = tscr;
-            u.winW  = static_cast<f32>(width);
-            u.winH  = static_cast<f32>(height);
-            u.pps   = static_cast<f32>(height) / tscr; // pixels per second, matches SDLRenderer
+            u.tplay    = tplay;
+            u.tscr     = tscr;
+            u.winW     = static_cast<f32>(width);
+            u.winH     = static_cast<f32>(height);
+            u.pps      = static_cast<f32>(height) / tscr; // pixels per second, matches SDLRenderer
             u.kbHeight = (f32)width * 82.0f / 1000.0f;
-            u.pad0 = 0.0f;
-            u.pad1 = 0.0f;
+            u.pad0     = 0.0f;
+            u.pad1     = 0.0f;
             
             for(int i = 0; i < 16; ++i)
             {
@@ -496,10 +661,10 @@ void SDL_GPURenderer::Render()
             SDL_PushGPUVertexUniformData(cmd_buf, 0, &u, sizeof(u));
 
             SDL_BindGPUGraphicsPipeline(render_pass, notePipeline);
-            SDL_GPUBuffer* storageBufs[2] = { m_noteBuffer, m_keyGeomBuffer };
+            SDL_GPUBuffer* storageBufs[2] = { noteBuffer, keyGeomBuffer };
             SDL_BindGPUVertexStorageBuffers(render_pass, 0, storageBufs, 2);
 
-            const f32 minStart = u.tplay - m_maxNoteLength;
+            const f32 minStart = u.tplay - maxNoteLength;
             const f32 maxStart = u.tplay + u.tscr;
             
             auto drawRange = [&](u32 begin, u32 end)
@@ -507,31 +672,32 @@ void SDL_GPURenderer::Render()
                 if(begin >= end)
                     return;
                 
-                auto itBegin = m_noteStarts.begin() + begin;
-                auto itEnd   = m_noteStarts.begin() + end;
+                auto itBegin = noteStarts.begin() + begin;
+                auto itEnd   = noteStarts.begin() + end;
                 auto lo = std::lower_bound(itBegin, itEnd, minStart);
                 auto hi = std::upper_bound(itBegin, itEnd, maxStart);
                 
                 if(lo < hi)
                 {
-                    u32 first = static_cast<u32>(lo - m_noteStarts.begin());
+                    u32 first = static_cast<u32>(lo - noteStarts.begin());
                     u32 count = static_cast<u32>(hi - lo);
                     SDL_DrawGPUPrimitives(render_pass, 6, count, 0, first);
                 }
             };
             
             // White notes first, then black notes on top.
-            drawRange(0, m_whiteNoteCount);
-            drawRange(m_whiteNoteCount, m_noteCount);
+            drawRange(0, whiteNoteCount);
+            drawRange(whiteNoteCount, noteCount);
         }
     }
 
+    // Draw piano keyboard
     if(kbReady)
     {
         KbUniformsGpu ku{ (f32)width, (f32)height, 0, 0 };
         SDL_PushGPUVertexUniformData(cmd_buf, 0, &ku, sizeof(ku));
-        SDL_BindGPUGraphicsPipeline(render_pass, m_kbPipeline);
-        SDL_GPUBuffer* sb[1] = { m_kbStateBuffer };
+        SDL_BindGPUGraphicsPipeline(render_pass, kbPipeline);
+        SDL_GPUBuffer* sb[1] = { kbStateBuffer };
         SDL_BindGPUVertexStorageBuffers(render_pass, 0, sb, 1);
         SDL_DrawGPUPrimitives(render_pass, KB_TOTAL_VERTS, 1, 0, 0);
     }
@@ -577,23 +743,23 @@ SDL_GPUShader* SDL_GPURenderer::LoadShaderRaw(SDL_GPUDevice* dev, const void* co
 void SDL_GPURenderer::SetPendingNotes(std::vector<GpuNote>&& notes)
 {
     Log::debug("GPU notes: SetPendingNotes count=%zu", notes.size());
-    std::lock_guard<std::mutex> lock(m_pendingNotesMutex);
-    m_pendingNotes    = std::move(notes);
-    m_hasPendingNotes = true;
+    std::lock_guard<std::mutex> lock(pendingNotesMutex);
+    pendingNotes    = std::move(notes);
+    hasPendingNotes = true;
 }
 
 void SDL_GPURenderer::ConsumePendingNotes()
 {
     std::vector<GpuNote> notes;
     {
-        std::lock_guard<std::mutex> lock(m_pendingNotesMutex);
+        std::lock_guard<std::mutex> lock(pendingNotesMutex);
         
-        if(!m_hasPendingNotes)
+        if(!hasPendingNotes)
             return;
 
-        notes = std::move(m_pendingNotes);
-        m_pendingNotes.clear();
-        m_hasPendingNotes = false;
+        notes = std::move(pendingNotes);
+        pendingNotes.clear();
+        hasPendingNotes = false;
     }
 
     // Upload on the render/GPU thread.
@@ -602,20 +768,20 @@ void SDL_GPURenderer::ConsumePendingNotes()
 
 void SDL_GPURenderer::PushNotes(std::vector<GpuNote>&& notes)
 {
-    if(m_noteBuffer)
+    if(noteBuffer)
     {
-        SDL_ReleaseGPUBuffer(device, m_noteBuffer);
-        m_noteBuffer = nullptr;
+        SDL_ReleaseGPUBuffer(device, noteBuffer);
+        noteBuffer = nullptr;
     }
 
-    m_noteCount = static_cast<u32>(notes.size());
-    m_noteStarts.clear();
-    m_whiteNoteCount = 0;
-    m_maxNoteLength = 0.0f;
-    Log::debug("GPU notes: PushNotes count=%u", m_noteCount);
-    if(m_noteCount == 0)
+    noteCount = static_cast<u32>(notes.size());
+    noteStarts.clear();
+    whiteNoteCount = 0;
+    maxNoteLength  = 0.0f;
+    Log::debug("GPU notes: PushNotes count=%u", noteCount);
+    if(noteCount == 0)
     {
-        m_notes.clear();
+        notes.clear();
         return;
     }
 
@@ -625,25 +791,25 @@ void SDL_GPURenderer::PushNotes(std::vector<GpuNote>&& notes)
         return n == 1 || n == 3 || n == 6 || n == 8 || n == 10;
     };
 
-    m_noteStarts.resize(m_noteCount);
-    for(u32 i = 0; i < m_noteCount; ++i)
+    noteStarts.resize(noteCount);
+    for(u32 i = 0; i < noteCount; ++i)
     {
         const auto& n = notes[i];
-        m_noteStarts[i] = n.start;
+        noteStarts[i] = n.start;
         
-        if(n.length > m_maxNoteLength)
-            m_maxNoteLength = n.length;
+        if(n.length > maxNoteLength)
+            maxNoteLength = n.length;
         
         if(!isSharpKey(n.key))
-            ++m_whiteNoteCount;
+            ++whiteNoteCount;
     }
 
-    const u32 size = m_noteCount * static_cast<u32>(sizeof(GpuNote));
+    const u32 size = noteCount * static_cast<u32>(sizeof(GpuNote));
 
     SDL_GPUBufferCreateInfo bci{};
     bci.usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
     bci.size  = size;
-    m_noteBuffer = SDL_CreateGPUBuffer(device, &bci);
+    noteBuffer = SDL_CreateGPUBuffer(device, &bci);
 
     SDL_GPUTransferBufferCreateInfo tci{};
     tci.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
@@ -659,10 +825,10 @@ void SDL_GPURenderer::PushNotes(std::vector<GpuNote>&& notes)
 
     SDL_GPUTransferBufferLocation src{};
     src.transfer_buffer = tbuf;
-    src.offset = 0;
+    src.offset          = 0;
 
     SDL_GPUBufferRegion dst{};
-    dst.buffer = m_noteBuffer;
+    dst.buffer = noteBuffer;
     dst.offset = 0;
     dst.size   = size;
 
@@ -671,5 +837,5 @@ void SDL_GPURenderer::PushNotes(std::vector<GpuNote>&& notes)
     SDL_SubmitGPUCommandBuffer(cmd);
 
     SDL_ReleaseGPUTransferBuffer(device, tbuf);
-    m_notes = std::move(notes);
+    notes = std::move(notes);
 }

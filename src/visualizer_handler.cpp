@@ -101,6 +101,9 @@ VisualizerHandler::VisualizerHandler()
     {
         gui = new UI(GPU);
         RenderPFN = &VisualizerHandler::ImplSDL_GPU_RenderVisLoop;
+
+        GPU_Renderer->LoadBgImage(live_conf.background_image_path);
+        GPU_Renderer->draw_bg_img = live_conf.background_image;
     }
 }
 
@@ -291,12 +294,8 @@ void VisualizerHandler::ImplSDL_GPU_RenderVisLoop()
         frameStart = SDL_GetTicks(); // Get the current time in milliseconds
         ImGui_ImplSDL3_ProcessEvent(&Evt);
         if(Evt.type == SDL_EVENT_QUIT)
-            //shutdown();
-            //this->~VisualizerHandler();
             vis->keep_running = false;
 
-        // if(Evt.type == SDL_EVENT_WINDOW_RESIZED)
-        //     DefaultRenderer->HandleResize(Evt.window.data1, Evt.window.data2);
 
 #ifndef PLATFORM_ANDROID
         // Allow keyboard input only if the main window is not on display
@@ -323,12 +322,13 @@ void VisualizerHandler::ImplSDL_GPU_RenderVisLoop()
                 case SDLK_RETURN:
                     if(mods & SDL_KMOD_RALT)
                     {
-                        ToggleFullscreen(DefaultRenderer->Win);
+                        bool is_fullscreen = (SDL_GetWindowFlags(main_win) & SDL_WINDOW_FULLSCREEN) != 0;
+                        SDL_SetWindowFullscreen(main_win, is_fullscreen ? 0 : SDL_WINDOW_FULLSCREEN);
                     }
                     break;
                 break;
                 case SDLK_Q:
-                    this->~VisualizerHandler();
+                    vis->keep_running = false;
                     break;
                 }
             }

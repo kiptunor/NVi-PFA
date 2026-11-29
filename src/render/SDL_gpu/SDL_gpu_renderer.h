@@ -3,6 +3,7 @@
 
 #include <vector>
 #include <mutex>
+#include <string>
 
 #include <SDL3/SDL.h>
 
@@ -18,6 +19,7 @@
 class SDL_GPURenderer
 {
     public:
+        bool draw_bg_img;
         struct KbKeyStateGpu { u32 pressed; u32 color; u32 pad0; u32 pad1; };
         struct KbUniformsGpu { f32 winW, winH, pad0, pad1; };
 
@@ -32,14 +34,16 @@ class SDL_GPURenderer
 
         bool IsInit() { return is_init; };
 
-        SDL_GPUDevice *Device() const { return device; }
+        SDL_GPUDevice       *Device() const { return device; }
         SDL_GPUTextureFormat TargetFormat() const { return target_format; }
-        SDL_GPUPresentMode PresentMode() const { return present_mode; }
+        SDL_GPUPresentMode   PresentMode() const { return present_mode; }
 
         SDL_GPUShader* LoadShaderRaw(SDL_GPUDevice* dev, const void* code, size_t codeSize, SDL_GPUShaderStage stage, const char* entrypoint, u32 numSamplers = 0, u32 numStorageBuffers = 0, u32 numUniformBuffers = 0);
 
         void RequestVSync(bool enabled);
         void ApplyPendingPresentMode();
+
+        void LoadBgImage(std::string img_path);
 
         void SetPendingNotes(std::vector<GpuNote>&& notes); // load thread
         void ConsumePendingNotes();
@@ -51,43 +55,44 @@ class SDL_GPURenderer
 
     private:
         bool is_init = false;
-        SDL_Window            *current_window;
-        SDL_GPUTextureFormat   target_format        = SDL_GPU_TEXTUREFORMAT_INVALID;
-        SDL_GPUPresentMode     present_mode         = SDL_GPU_PRESENTMODE_VSYNC;
-        SDL_GPUPresentMode     pending_present_mode = SDL_GPU_PRESENTMODE_VSYNC;
-        SDL_GPUGraphicsPipeline* notePipeline;
-        SDL_GPUBuffer* m_noteBuffer                 = nullptr;
-        SDL_GPUTransferBuffer* m_noteTransfer       = nullptr;
-        u32 m_noteCount                             = 0;
-        u32 m_noteCapacityBytes                     = 0;
-        SDL_GPUBuffer* m_keyGeomBuffer              = nullptr;
-        u32 m_keyGeomCapacityBytes                  = 0;
-        std::mutex m_pendingNotesMutex;
-        std::vector<GpuNote> m_pendingNotes;
-        bool m_hasPendingNotes = false;
-        u32 m_noteTransferCapacityBytes             = 0;
-        std::vector<GpuNote> m_visibleScratch;
-        std::vector<u32> m_visibleIdxScratch;
-        std::vector<u32> m_startSortedIdx;
-        f32 m_maxNoteLength                         = 0.0f;
+        SDL_GPUSampler          *bg_img_sampler       = nullptr;
+        SDL_GPUTexture          *bg_img_texture       = nullptr;
+        SDL_GPUGraphicsPipeline *bg_img_pipeline      = nullptr;
+        SDL_Window              *current_window;
+        SDL_GPUTextureFormat     target_format        = SDL_GPU_TEXTUREFORMAT_INVALID;
+        SDL_GPUPresentMode       present_mode         = SDL_GPU_PRESENTMODE_VSYNC;
+        SDL_GPUPresentMode       pending_present_mode = SDL_GPU_PRESENTMODE_VSYNC;
 
-        SDL_GPUGraphicsPipeline* m_kbPipeline      = nullptr;
-        SDL_GPUBuffer* m_kbStateBuffer             = nullptr;
-        SDL_GPUTransferBuffer* m_kbStateTransfer   = nullptr;
+        size_t sweepLo   = 0;
+        f32    lastTplay = -1.0f;
 
-        f32 m_longNoteThresh                        = 10.0f;
-        std::vector<u32> m_longNoteIdx;
+        // Notes
+        SDL_GPUGraphicsPipeline *notePipeline;
+        SDL_GPUBuffer*           noteBuffer           = nullptr;
+        SDL_GPUTransferBuffer*   noteTransfer         = nullptr;
+        u32                      noteCount            = 0;
+        u32                      noteCapacityBytes    = 0;
+        std::mutex               pendingNotesMutex;
+        std::vector<GpuNote>     pendingNotes;
+        bool                     hasPendingNotes           = false;
+        u32                      noteTransferCapacityBytes = 0;
+        f32                      maxNoteLength             = 0.0f;
+        f32                      longNoteThresh           = 10.0f;
+        std::vector<u32>         longNoteIdx;
+        u32                      whiteNoteCount = 0;
+        std::vector<f32>         noteStarts;
+        std::vector<GpuNote>     notes;               // CPU copy for visible-range upload
 
-        size_t m_sweepLo = 0;
-        f32 m_lastTplay = -1.0f;
-
-
+        // Piano keyboard
+        SDL_GPUBuffer*           keyGeomBuffer        = nullptr;
+        u32                      keyGeomCapacityBytes = 0;
+        std::vector<GpuNote>     visibleScratch;
+        std::vector<u32>         visibleIdxScratch;
+        std::vector<u32>         startSortedIdx;
+        SDL_GPUGraphicsPipeline *kbPipeline      = nullptr;
+        SDL_GPUBuffer           *kbStateBuffer   = nullptr;
+        SDL_GPUTransferBuffer   *kbStateTransfer = nullptr;
         bool KeyPress[128];
-        u32  KeyColor[128];
-        
-        u32 m_whiteNoteCount                        = 0;
-        std::vector<f32> m_noteStarts;
-        std::vector<GpuNote> m_notes;               // CPU copy for visible-range upload
-                
+        u32  KeyColor[128];          
 };
 #endif
