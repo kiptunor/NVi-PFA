@@ -287,7 +287,35 @@ void VisualizerHandler::ImplSDL_GPU_RenderVisLoop()
 
     // Repeatedly call this function to start midi playback until the midi loader thread is finished
     MidiPlayer->UpdateState();
-    
+
+    frameRate = gui->fps;
+
+    // Same note-space setup as the SDLRenderer loop. The GPU loop needs this
+    // too so the grid can see tempo events and use the same visible window.
+    int winW = 0;
+    int winH = 0;
+    SDL_GetWindowSize(main_win, &winW, &winH);
+
+    _WinH = winH - winW * 80 / 1000;
+    Tscr  = static_cast<f64>(_WinH) / gui->live_note_speed;
+
+    f64 tick_target = 1.0;
+    if(smooth_tick_scale <= 0.0)
+        smooth_tick_scale = tick_target;
+    else
+        smooth_tick_scale += (tick_target - smooth_tick_scale) * 0.12;
+
+    f64 eff_scale = (smooth_tick_scale > 0.001) ? smooth_tick_scale : 1.0;
+    vis_Tscr = Tscr / eff_scale;
+
+    if(MidiPlayer->IsActive())
+    {
+        MidiPlayer->is_playback_started = true;
+        Midi_ctx.update_to(MidiPlayer->Tplay + Tscr);
+        Midi_ctx.remove_to(MidiPlayer->Tplay);
+    }
+    else
+        MidiPlayer->is_playback_started = false;
 
     while(SDL_PollEvent(&Evt))
     {

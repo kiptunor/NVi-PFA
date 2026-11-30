@@ -18,9 +18,28 @@ struct GpuNote {
 #pragma pack(pop)
 static_assert(sizeof(GpuNote) == 16);
 
+#pragma pack(push, 1)
+struct GridLine {
+    f32 pos;            // left edge for vertical lines, top edge for horizontal lines
+    f32 pad0;
+    f32 pad1;
+    f32 pad2;
+};
+#pragma pack(pop)
+static_assert(sizeof(GridLine) == 16);
+
 struct GpuColor
 {
     f32 r, g, b, a; // normalized 0..1
+};
+
+struct GridUniforms {
+    f32 winW;
+    f32 winH;
+    f32 lineWidth;
+    f32 verticalCount;
+    GpuColor dark;
+    GpuColor veryDark;
 };
 
 struct NoteUniforms {

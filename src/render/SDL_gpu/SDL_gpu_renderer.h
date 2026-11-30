@@ -55,6 +55,18 @@ class SDL_GPURenderer
 
     private:
         bool is_init = false;
+
+        // Background grid
+        SDL_GPUGraphicsPipeline *gridPipeline       = nullptr;
+        SDL_GPUBuffer           *gridLineBuffer     = nullptr;
+        SDL_GPUTransferBuffer   *gridLineTransfer   = nullptr;
+        u32                      gridLineCapacityBytes = 0;
+        u32                      verticalLineCount   = 0;
+        std::vector<GridLine>    gridLines;
+        GpuColor                 gridDark;
+        GpuColor                 gridVeryDark;
+        
+        // Background image
         SDL_GPUSampler          *bg_img_sampler       = nullptr;
         SDL_GPUTexture          *bg_img_texture       = nullptr;
         SDL_GPUGraphicsPipeline *bg_img_pipeline      = nullptr;
@@ -93,6 +105,9 @@ class SDL_GPURenderer
         SDL_GPUBuffer           *kbStateBuffer   = nullptr;
         SDL_GPUTransferBuffer   *kbStateTransfer = nullptr;
         bool KeyPress[128];
-        u32  KeyColor[128];          
+        u32  KeyColor[128];    
+  
+        void BuildKeyLayout(u32 winW, int keyX[128], int keyWidth[128]);
+        void UpdateGridLines(u32 winW, u32 winH, f32 tscr);
 };
 #endif

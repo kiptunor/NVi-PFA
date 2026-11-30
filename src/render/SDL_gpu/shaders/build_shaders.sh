@@ -17,6 +17,8 @@ shaders=(
   "keyboard_fs.glsl:frag:KeyboardFS:keyboard_fs"
   "bg_vs.glsl:vert:BgVS:bg_vs"
   "bg_fs.glsl:frag:BgFS:bg_fs"
+  "bg_grid_vs.glsl:vert:BgGridVS:bg_grid_vs"
+  "bg_grid_fs.glsl:frag:BgGridFS:bg_grid_fs"
 )
 
 gen_header() {

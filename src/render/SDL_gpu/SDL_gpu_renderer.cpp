@@ -16,6 +16,9 @@
 #include "shaders/bg_vs.h"
 #include "shaders/bg_fs.h"
 
+#include "shaders/bg_grid_vs.h"
+#include "shaders/bg_grid_fs.h"
+
 #include "../../globals.h"
 #include "../../logger.h"
 #include "../ui.h"
@@ -156,6 +159,27 @@ SDL_GPURenderer::SDL_GPURenderer(SDL_Window *window)
     if(!bg_img_pipeline)
         Log::error("", "Failed to create bg pipeline for background image: %s", SDL_GetError());
 
+    // Background grid (vertical lines + horizontal measure lines).
+    SDL_GPUShader* gridVS = LoadShaderRaw(device, bg_grid_vs_raw, bg_grid_vs_raw_len, SDL_GPU_SHADERSTAGE_VERTEX, "BgGridVS", 0, 1, 1);
+    SDL_GPUShader* gridFS = LoadShaderRaw(device, bg_grid_fs_raw, bg_grid_fs_raw_len, SDL_GPU_SHADERSTAGE_FRAGMENT, "BgGridFS", 0, 0, 0);
+    
+    SDL_GPUGraphicsPipelineCreateInfo gridPci{};
+    gridPci.vertex_shader                            = gridVS;
+    gridPci.fragment_shader                          = gridFS;
+    gridPci.primitive_type                           = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    gridPci.vertex_input_state.num_vertex_buffers    = 0;
+    gridPci.vertex_input_state.num_vertex_attributes = 0;
+    gridPci.target_info.num_color_targets            = 1;
+    gridPci.target_info.color_target_descriptions    = &ctd;
+    
+    gridPipeline = SDL_CreateGPUGraphicsPipeline(device, &gridPci);
+    
+    SDL_ReleaseGPUShader(device, gridVS);
+    SDL_ReleaseGPUShader(device, gridFS);
+    
+    if(!gridPipeline)
+        Log::error("", "Failed to create graphics pipeline for background grid: %s", SDL_GetError());
+
     is_init     = true;
     draw_bg_img = false;
 }
@@ -224,6 +248,24 @@ SDL_GPURenderer::~SDL_GPURenderer()
             bg_img_texture = nullptr;
         }
 
+        if(gridPipeline)
+        {
+            SDL_ReleaseGPUGraphicsPipeline(device, gridPipeline);
+            gridPipeline = nullptr;
+        }
+        
+        if(gridLineBuffer)
+        {
+            SDL_ReleaseGPUBuffer(device, gridLineBuffer);
+            gridLineBuffer = nullptr;
+        }
+        
+        if(gridLineTransfer)
+        {
+            SDL_ReleaseGPUTransferBuffer(device, gridLineTransfer);
+            gridLineTransfer = nullptr;
+        }
+
         if(current_window)
             SDL_ReleaseWindowFromGPUDevice(device, current_window);
 
@@ -235,6 +277,38 @@ SDL_GPURenderer::~SDL_GPURenderer()
     swapchainTexture = nullptr;
     target_format    = SDL_GPU_TEXTUREFORMAT_INVALID;
     present_mode     = pending_present_mode = SDL_GPU_PRESENTMODE_VSYNC;
+}
+
+void SDL_GPURenderer::BuildKeyLayout(u32 winW, int keyX[128], int keyWidth[128])
+{
+    static const short GenKeyX[] = { 0, 12, 18, 33, 36, 54, 66, 72, 85, 90, 105, 108 };
+
+    for(int i = 0; i < 128; ++i)
+        keyX[i] = (i / 12 * 126 + GenKeyX[i % 12]) * static_cast<int>(winW) / 1350;
+
+    for(int i = 0; i < 127; ++i)
+    {
+        int val;
+        switch(i % 12)
+        {
+            case 1:
+            case 3:
+            case 6:
+            case 8:
+            case 10:
+                val = static_cast<int>(winW) * 9 / 1350;
+                break;
+            case 4:
+            case 11:
+                val = keyX[i + 1] - keyX[i];
+                break;
+            default:
+                val = keyX[i + 2] - keyX[i];
+                break;
+        }
+        keyWidth[i] = val;
+    }
+    keyWidth[127] = static_cast<int>(winW) - keyX[127];
 }
 
 void SDL_GPURenderer::LoadBgImage(std::string img_path)
@@ -544,6 +618,12 @@ void SDL_GPURenderer::Render()
 
     const f32 tplay = MidiPlayer ? static_cast<f32>(MidiPlayer->Tplay) : 0.0f;
 
+    f32 tscr = static_cast<f32>(vis_Tscr);
+    if(tscr <= 0.0f && gui && gui->live_note_speed > 0)
+        tscr = static_cast<f32>(height) / static_cast<f32>(gui->live_note_speed);
+    
+    UpdateGridLines(width, height, tscr);
+
     // Compute active key state from notes (GPU renderer owns this state).
 
     // Color unpacking
@@ -634,10 +714,27 @@ void SDL_GPURenderer::Render()
         SDL_DrawGPUPrimitives(render_pass, 6, 1, 0, 0);
     }
 
+    // Draw background grid between the background and the notes.
+    if(gridPipeline && gridLineBuffer && !gridLines.empty())
+    {
+        GridUniforms gu{};
+        gu.winW          = static_cast<f32>(width);
+        gu.winH          = static_cast<f32>(height);
+        gu.lineWidth     = 3.0f;
+        gu.verticalCount = static_cast<f32>(verticalLineCount);
+        gu.dark          = gridDark;
+        gu.veryDark      = gridVeryDark;
+    
+        SDL_PushGPUVertexUniformData(cmd_buf, 0, &gu, sizeof(gu));
+        SDL_BindGPUGraphicsPipeline(render_pass, gridPipeline);
+        SDL_BindGPUVertexStorageBuffers(render_pass, 0, &gridLineBuffer, 1);
+        SDL_DrawGPUPrimitives(render_pass, 6, static_cast<u32>(gridLines.size()), 0, 0);
+    }
+
     // Draw notes before UI.
     if(notePipeline && noteBuffer && noteCount > 0 && keyGeomBuffer && MidiPlayer->IsActive())
     {
-        f32 tscr = static_cast<f32>(vis_Tscr);
+        //f32 tscr = static_cast<f32>(vis_Tscr);
 
         if(tscr <= 0.0f && gui && gui->live_note_speed > 0)
             tscr = static_cast<f32>(height) / static_cast<f32>(gui->live_note_speed);
@@ -843,4 +940,144 @@ void SDL_GPURenderer::PushNotes(std::vector<GpuNote>&& newNotes)
     SDL_SubmitGPUCommandBuffer(cmd);
 
     SDL_ReleaseGPUTransferBuffer(device, tbuf);
+}
+
+void SDL_GPURenderer::UpdateGridLines(u32 winW, u32 winH, f32 tscr)
+{
+    gridLines.clear();
+    verticalLineCount = 0;
+
+    // Same derivation as SDLRenderer::DeriveGridColors().
+    auto scaledBg = [](int c, f32 mul) -> f32
+    {
+        int v = static_cast<int>(static_cast<f32>(c) * mul);
+        v = std::min(255, std::max(0, v));
+        return static_cast<f32>(v) / 255.0f;
+    };
+
+    const f32 alpha = live_conf.background_image ? (50.0f / 255.0f) : 1.0f; // 0x32AFAFAF vs opaque
+    gridDark     = { scaledBg(live_conf.bg_R, 0.7f), scaledBg(live_conf.bg_G, 0.7f), scaledBg(live_conf.bg_B, 0.7f), alpha };
+    gridVeryDark = { scaledBg(live_conf.bg_R, 1.3f), scaledBg(live_conf.bg_G, 1.3f), scaledBg(live_conf.bg_B, 1.3f), alpha };
+
+    // Vertical lines between adjacent white keys.
+    if(live_conf.draw_vertical_lines)
+    {
+        int keyX[128];
+        int keyWidth[128];
+        BuildKeyLayout(winW, keyX, keyWidth);
+
+        auto isSharpKey = [](int k)
+        {
+            const int n = k % 12;
+            return n == 1 || n == 3 || n == 6 || n == 8 || n == 10;
+        };
+
+        for(int i = 1; i <= 127; ++i)
+        {
+            if(!isSharpKey(i - 1) && !isSharpKey(i))
+            {
+                f32 x = static_cast<f32>(keyX[i - 1] + keyWidth[i - 1]);
+                x = floorf(x + 0.5f);
+                gridLines.push_back({ x - 1.0f, 0.0f, 0.0f, 0.0f });
+            }
+        }
+        verticalLineCount = static_cast<u32>(gridLines.size());
+    }
+
+    // Horizontal measure lines, using the same tempo-walk as SDLRenderer::DrawHorizontalLines().
+    if(live_conf.draw_measure_lines && MidiPlayer && MidiPlayer->is_playback_started && tscr > 0.0f)
+    {
+        const auto& te = Midi_ctx.TempoEvents;
+        if(!te.empty())
+        {
+            const int  beatsPerMeasure = 4;
+            const f32  kbTop           = static_cast<f32>(winH) - static_cast<f32>(winW) * 82.0f / 1000.0f;
+            const f64  pps             = static_cast<f64>(winH) / static_cast<f64>(tscr);
+            const f64  t_cur           = MidiPlayer->Tplay;
+            const f64  t_end           = t_cur + static_cast<f64>(tscr);
+
+            f64 beatAccum = 0.0;
+            for(size_t s = 0; s < te.size(); ++s)
+            {
+                const f64 segStart = te[s].T;
+                const f64 segEnd   = (s + 1 < te.size()) ? te[s + 1].T : t_end + 1e12;
+
+                if(segEnd <= t_cur)
+                {
+                    beatAccum += (segEnd - segStart) / (te[s].usPerQuarter * 1e-6);
+                    continue;
+                }
+
+                const f64 segStartClamped = std::max(segStart, t_cur);
+                f64       spb             = te[s].usPerQuarter * 1e-6;
+                if(spb <= 0.0)
+                    spb = 0.5;
+
+                const f64 relBeat         = beatAccum + (segStartClamped - segStart) / spb;
+                f64       nextMeasureBeat = std::ceil(relBeat / beatsPerMeasure) * beatsPerMeasure;
+                f64       t               = segStart + (nextMeasureBeat - beatAccum) * spb;
+
+                while(t <= segEnd && t <= t_end)
+                {
+                    f32 y = kbTop - static_cast<f32>((t - t_cur) * pps);
+                    y = floorf(y + 0.5f);
+                    if(y >= 0.0f && y <= kbTop)
+                        gridLines.push_back({ y - 1.0f, 0.0f, 0.0f, 0.0f });
+
+                    nextMeasureBeat += beatsPerMeasure;
+                    t = segStart + (nextMeasureBeat - beatAccum) * spb;
+                }
+
+                beatAccum += (segEnd - segStart) / spb;
+            }
+        }
+    }
+
+    if(gridLines.empty())
+        return;
+
+    const u32 size = static_cast<u32>(gridLines.size()) * static_cast<u32>(sizeof(GridLine));
+
+    if(!gridLineBuffer || !gridLineTransfer || gridLineCapacityBytes < size)
+    {
+        if(gridLineBuffer || gridLineTransfer)
+            SDL_WaitForGPUIdle(device);
+
+        if(gridLineBuffer)
+        {
+            SDL_ReleaseGPUBuffer(device, gridLineBuffer);
+            gridLineBuffer = nullptr;
+        }
+        if(gridLineTransfer)
+        {
+            SDL_ReleaseGPUTransferBuffer(device, gridLineTransfer);
+            gridLineTransfer = nullptr;
+        }
+
+        SDL_GPUBufferCreateInfo bci{};
+        bci.usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
+        bci.size  = size;
+        gridLineBuffer = SDL_CreateGPUBuffer(device, &bci);
+
+        SDL_GPUTransferBufferCreateInfo tci{};
+        tci.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        tci.size  = size;
+        gridLineTransfer = SDL_CreateGPUTransferBuffer(device, &tci);
+
+        gridLineCapacityBytes = size;
+    }
+
+    void* mapped = SDL_MapGPUTransferBuffer(device, gridLineTransfer, true);
+    SDL_memcpy(mapped, gridLines.data(), size);
+    SDL_UnmapGPUTransferBuffer(device, gridLineTransfer);
+
+    SDL_GPUCommandBuffer* cmd  = SDL_AcquireGPUCommandBuffer(device);
+    SDL_GPUCopyPass*      copy = SDL_BeginGPUCopyPass(cmd);
+
+    SDL_GPUTransferBufferLocation src{ gridLineTransfer, 0 };
+    SDL_GPUBufferRegion           dst{ gridLineBuffer, 0, size };
+    SDL_UploadToGPUBuffer(copy, &src, &dst, true);
+
+    SDL_EndGPUCopyPass(copy);
+    SDL_SubmitGPUCommandBuffer(cmd);
 }
