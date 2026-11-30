@@ -554,21 +554,25 @@ void SDL_GPURenderer::Render()
         u32 b = (c      ) & 0xFF;
         return 0xFF000000u | (b << 16) | (g << 8) | r;
     };
-    
+
     const f32 minStart = tplay - maxNoteLength;
     auto scanRange = [&](u32 begin, u32 end)
     {
         if(begin >= end)
             return;
-        
+
         auto itBegin = noteStarts.begin() + begin;
         auto itEnd   = noteStarts.begin() + end;
         auto lo = std::lower_bound(itBegin, itEnd, minStart);
         auto hi = std::upper_bound(itBegin, itEnd, tplay);
-        
+
         for(auto it = lo; it != hi; ++it)
         {
-            const auto& n = notes[static_cast<u32>(it - noteStarts.begin())];
+            const size_t idx = static_cast<size_t>(it - noteStarts.begin());
+            if(idx >= notes.size())
+                continue;
+
+            const auto& n = notes[idx];
             if(tplay < n.start + n.length)
             {
                 u32 k = n.key;
@@ -581,12 +585,13 @@ void SDL_GPURenderer::Render()
             }
         }
     };
+
     scanRange(0, whiteNoteCount);
     scanRange(whiteNoteCount, noteCount);
 
     // Upload key state before the render pass (copy pass cannot be opened while a render pass is active).
     const bool kbReady = kbPipeline && kbStateBuffer && kbStateTransfer;
-    if(kbReady)
+    if(kbReady && MidiPlayer->IsActive())
     {
         KbKeyStateGpu states[128];
         for(int i = 0; i < 128; ++i)
@@ -630,13 +635,13 @@ void SDL_GPURenderer::Render()
     }
 
     // Draw notes before UI.
-    if(notePipeline && noteBuffer && noteCount > 0 && keyGeomBuffer && MidiPlayer)
+    if(notePipeline && noteBuffer && noteCount > 0 && keyGeomBuffer && MidiPlayer->IsActive())
     {
         f32 tscr = static_cast<f32>(vis_Tscr);
-        
+
         if(tscr <= 0.0f && gui && gui->live_note_speed > 0)
             tscr = static_cast<f32>(height) / static_cast<f32>(gui->live_note_speed);
-        
+
         if(tscr > 0.0f)
         {
             NoteUniforms u{};
@@ -644,11 +649,11 @@ void SDL_GPURenderer::Render()
             u.tscr     = tscr;
             u.winW     = static_cast<f32>(width);
             u.winH     = static_cast<f32>(height);
-            u.pps      = static_cast<f32>(height) / tscr; // pixels per second, matches SDLRenderer
+            u.pps      = static_cast<f32>(height) / tscr;
             u.kbHeight = (f32)width * 82.0f / 1000.0f;
             u.pad0     = 0.0f;
             u.pad1     = 0.0f;
-            
+
             for(int i = 0; i < 16; ++i)
             {
                 unsigned int c = live_conf.channel_colors[i];
@@ -666,26 +671,26 @@ void SDL_GPURenderer::Render()
 
             const f32 minStart = u.tplay - maxNoteLength;
             const f32 maxStart = u.tplay + u.tscr;
-            
+
             auto drawRange = [&](u32 begin, u32 end)
             {
                 if(begin >= end)
                     return;
-                
+
                 auto itBegin = noteStarts.begin() + begin;
                 auto itEnd   = noteStarts.begin() + end;
                 auto lo = std::lower_bound(itBegin, itEnd, minStart);
                 auto hi = std::upper_bound(itBegin, itEnd, maxStart);
-                
+
                 if(lo < hi)
                 {
                     u32 first = static_cast<u32>(lo - noteStarts.begin());
                     u32 count = static_cast<u32>(hi - lo);
-                    SDL_DrawGPUPrimitives(render_pass, 6, count, 0, first);
+                    if(first <= noteCount && count <= noteCount - first)
+                        SDL_DrawGPUPrimitives(render_pass, 6, count, 0, first);
                 }
             };
-            
-            // White notes first, then black notes on top.
+
             drawRange(0, whiteNoteCount);
             drawRange(whiteNoteCount, noteCount);
         }
@@ -766,13 +771,17 @@ void SDL_GPURenderer::ConsumePendingNotes()
     PushNotes(std::move(notes));
 }
 
-void SDL_GPURenderer::PushNotes(std::vector<GpuNote>&& notes)
+void SDL_GPURenderer::PushNotes(std::vector<GpuNote>&& newNotes)
 {
     if(noteBuffer)
     {
+        // Do not release a buffer that a submitted frame may still be reading.
+        SDL_WaitForGPUIdle(device);
         SDL_ReleaseGPUBuffer(device, noteBuffer);
         noteBuffer = nullptr;
     }
+
+    this->notes = std::move(newNotes);
 
     noteCount = static_cast<u32>(notes.size());
     noteStarts.clear();
@@ -780,10 +789,7 @@ void SDL_GPURenderer::PushNotes(std::vector<GpuNote>&& notes)
     maxNoteLength  = 0.0f;
     Log::debug("GPU notes: PushNotes count=%u", noteCount);
     if(noteCount == 0)
-    {
-        notes.clear();
         return;
-    }
 
     auto isSharpKey = [](u32 k)
     {
@@ -796,10 +802,10 @@ void SDL_GPURenderer::PushNotes(std::vector<GpuNote>&& notes)
     {
         const auto& n = notes[i];
         noteStarts[i] = n.start;
-        
+
         if(n.length > maxNoteLength)
             maxNoteLength = n.length;
-        
+
         if(!isSharpKey(n.key))
             ++whiteNoteCount;
     }
@@ -837,5 +843,4 @@ void SDL_GPURenderer::PushNotes(std::vector<GpuNote>&& notes)
     SDL_SubmitGPUCommandBuffer(cmd);
 
     SDL_ReleaseGPUTransferBuffer(device, tbuf);
-    notes = std::move(notes);
 }
