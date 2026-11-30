@@ -10,14 +10,14 @@
 #include "shaders/note_fs.h"
 #include "shaders/note_vs.h"
 
-#include "shaders/keyboard_vs.h"
-#include "shaders/keyboard_fs.h"
+#include "shaders/spv_headers/keyboard_vs.h"
+#include "shaders/spv_headers/keyboard_fs.h"
 
-#include "shaders/bg_vs.h"
-#include "shaders/bg_fs.h"
+#include "shaders/spv_headers/bg_vs.h"
+#include "shaders/spv_headers/bg_fs.h"
 
-#include "shaders/bg_grid_vs.h"
-#include "shaders/bg_grid_fs.h"
+#include "shaders/spv_headers/bg_grid_vs.h"
+#include "shaders/spv_headers/bg_grid_fs.h"
 
 #include "../../globals.h"
 #include "../../logger.h"

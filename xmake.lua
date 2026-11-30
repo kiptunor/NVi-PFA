@@ -19,6 +19,25 @@ target("nvi-pfa-ksr")
     set_kind("binary")
     add_packages("sdl3", "sdl3-image", "ffmpeg")
 
+    before_build(function (target)
+        local shaders = import("shader_build_script.shader_build", {
+            rootdir = os.projectdir(),
+            anonymous = true,
+        })
+        
+        shaders.shader_build(
+            { source = "src/render/SDL_gpu/shaders/note_vs.glsl",     type = "vert", entry_point = "NoteVS",     gen_header = true },
+            { source = "src/render/SDL_gpu/shaders/note_fs.glsl",     type = "frag", entry_point = "NoteFS",     gen_header = true },
+            { source = "src/render/SDL_gpu/shaders/keyboard_vs.glsl", type = "vert", entry_point = "KeyboardVS", gen_header = true },
+            { source = "src/render/SDL_gpu/shaders/keyboard_fs.glsl", type = "frag", entry_point = "KeyboardFS", gen_header = true },
+            { source = "src/render/SDL_gpu/shaders/bg_vs.glsl",       type = "vert", entry_point = "BgVS",       gen_header = true },
+            { source = "src/render/SDL_gpu/shaders/bg_fs.glsl",       type = "frag", entry_point = "BgFS",       gen_header = true },
+            { source = "src/render/SDL_gpu/shaders/bg_grid_vs.glsl",  type = "vert", entry_point = "BgGridVS",     gen_header = true },
+            { source = "src/render/SDL_gpu/shaders/bg_grid_fs.glsl",  type = "frag", entry_point = "BgGridFS",     gen_header = true }
+        )
+        shaders.shader_build_run(os.projectdir())
+    end)
+
     add_includedirs(
         "extern/kasaria/",
         "extern/imgui/",
