@@ -235,20 +235,6 @@ void MIDIPlayer::CloseMidi()
     // and no audio steeam should be closed if no audio stream was initialized
     if(loaded_config.audio_drv_name == "disk" && au_stm->isInitialized)
         au_stm->Close();
-
-    // Reset note lists
-    for(int i = 0; i < 128; ++i)
-    {
-        Midi_ctx.Note_list[i].clear();
-        std::list<NVnote>().swap(Midi_ctx.Note_list[i]); // Shrink the capacity so the visualization performace is the same when playing new midis
-    }
-
-
-    // Clear previous channel / track colors
-    NoteBuffer::ClearTrackChannelColors();
-
-    if(GPU_Renderer)
-        GPU_Renderer->SetPendingNotes({});
     
     is_midi_loaded = false;
 }

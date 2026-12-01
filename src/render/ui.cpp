@@ -468,9 +468,15 @@ void                        UI::SetMoonlightTheme()
     style.Colors[ImGuiCol_ResizeGripActive]      = ImVec4(0.999999463558197f, 1.0f, 0.9999899864196777f, 1.0f);
     style.Colors[ImGuiCol_Tab]                   = ImVec4(0.0784313753247261f, 0.08627451211214066f, 0.1019607856869698f, 1.0f);
     style.Colors[ImGuiCol_TabHovered]            = ImVec4(0.1176470592617989f, 0.1333333402872086f, 0.1490196138620377f, 1.0f);
+    style.Colors[ImGuiCol_TabSelected]           = ImVec4(0.1176470592617989f, 0.1333333402872086f, 0.1490196138620377f, 1.0f);
+    style.Colors[ImGuiCol_TabDimmed]             = ImVec4(0.0784313753247261f, 0.08627451211214066f, 0.1019607856869698f, 1.0f);
+    style.Colors[ImGuiCol_TabDimmedSelected]     = ImVec4(0.1249424293637276f, 0.2735691666603088f, 0.5708154439926147f, 1.0f);
+    /*
+        Deprecated in V1.93.1
     style.Colors[ImGuiCol_TabActive]             = ImVec4(0.1176470592617989f, 0.1333333402872086f, 0.1490196138620377f, 1.0f);
     style.Colors[ImGuiCol_TabUnfocused]          = ImVec4(0.0784313753247261f, 0.08627451211214066f, 0.1019607856869698f, 1.0f);
     style.Colors[ImGuiCol_TabUnfocusedActive]    = ImVec4(0.1249424293637276f, 0.2735691666603088f, 0.5708154439926147f, 1.0f);
+    */
     style.Colors[ImGuiCol_PlotLines]             = ImVec4(0.5215686559677124f, 0.6000000238418579f, 0.7019608020782471f, 1.0f);
     style.Colors[ImGuiCol_PlotLinesHovered]      = ImVec4(0.03921568766236305f, 0.9803921580314636f, 0.9803921580314636f, 1.0f);
     style.Colors[ImGuiCol_PlotHistogram]         = ImVec4(0.8841201663017273f, 0.7941429018974304f, 0.5615870356559753f, 1.0f);
@@ -760,9 +766,9 @@ void UI::SetCrimsonAzureTheme()
     colors[ImGuiCol_SeparatorActive]       = red;
     colors[ImGuiCol_Tab]                   = bg2;
     colors[ImGuiCol_TabHovered]            = blue;
-    colors[ImGuiCol_TabActive]             = red;
-    colors[ImGuiCol_TabUnfocused]          = bg;
-    colors[ImGuiCol_TabUnfocusedActive]    = bg2;
+    colors[ImGuiCol_TabSelected]           = red;
+    colors[ImGuiCol_TabDimmed]             = bg;
+    colors[ImGuiCol_TabDimmedSelected]     = bg2;
     colors[ImGuiCol_Header]                = bg2;
     colors[ImGuiCol_HeaderHovered]         = blue;
     colors[ImGuiCol_HeaderActive]          = red;
@@ -857,9 +863,9 @@ void UI::SetCyberpunkTheme()
     colors[ImGuiCol_ResizeGripActive]     = accent2;
     colors[ImGuiCol_Tab]                  = bg2;
     colors[ImGuiCol_TabHovered]           = accent;
-    colors[ImGuiCol_TabActive]            = accent2;
-    colors[ImGuiCol_TabUnfocused]         = bg;
-    colors[ImGuiCol_TabUnfocusedActive]   = bg2;
+    colors[ImGuiCol_TabSelected]          = accent2;
+    colors[ImGuiCol_TabDimmed]            = bg;
+    colors[ImGuiCol_TabDimmedSelected]    = bg2;
     colors[ImGuiCol_Header]               = bg2;
     colors[ImGuiCol_HeaderHovered]        = accent;
     colors[ImGuiCol_HeaderActive]         = accent2;
@@ -903,7 +909,7 @@ void UI::SetNeonAbyssTheme()
 
     style.Colors[ImGuiCol_Text]                      = ImVec4(0.00f, 1.00f, 1.00f, 1.00f);
     style.Colors[ImGuiCol_TextDisabled]              = ImVec4(0.00f, 0.40f, 0.41f, 1.00f);
-    style.Colors[ImGuiCol_WindowBg]                  = ImVec4(0.00f, 0.00f, 0.00f, 1.00f);
+    style.Colors[ImGuiCol_WindowBg]                  = ImVec4(0.07f, 0.07f, 0.07f, 0.82f);
     style.Colors[ImGuiCol_ChildBg]                   = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
     style.Colors[ImGuiCol_PopupBg]                   = ImVec4(0.00f, 0.13f, 0.13f, 0.90f);
     style.Colors[ImGuiCol_Border]                    = ImVec4(0.00f, 1.00f, 1.00f, 0.65f);
@@ -1740,7 +1746,23 @@ void UI::Render()
 
                 ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 92, 51, 255));
                 if(ImGui::Button(ICON_FA_SQUARE))
+                {
                     MidiPlayer->CloseMidi();
+
+                    // Reset note lists
+                    for(int i = 0; i < 128; ++i)
+                    {
+                        Midi_ctx.Note_list[i].clear();
+                        std::list<NVnote>().swap(Midi_ctx.Note_list[i]); // Shrink the capacity so the visualization performace is the same when playing new midis
+                    }
+                
+                
+                    // Clear previous channel / track colors
+                    NoteBuffer::ClearTrackChannelColors();
+                
+                    if(render_mode == VisualizerHandler::GPU)
+                        GPU_Renderer->SetPendingNotes({});
+                }
                 ImGui::PopStyleColor();
 
                 if(ImGui::BeginItemTooltip())

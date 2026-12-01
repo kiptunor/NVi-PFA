@@ -7,8 +7,8 @@
 
 #include "SDL_gpu_renderer.h"
 
-#include "shaders/note_fs.h"
-#include "shaders/note_vs.h"
+#include "shaders/spv_headers/note_fs.h"
+#include "shaders/spv_headers/note_vs.h"
 
 #include "shaders/spv_headers/keyboard_vs.h"
 #include "shaders/spv_headers/keyboard_fs.h"
