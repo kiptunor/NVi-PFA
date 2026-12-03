@@ -47,7 +47,7 @@ This clone is powered by Qishipai's [midi processing library](https://github.com
 ### All Contributors
 - Qishipai: Provider of his C++ MIDI processing library
 - Tweak: Creating the PFA imitation and upgrading to SDL3, Implementing a simple overlap remover
-- Kpitunor: Most of the UI design, settings, and translations
+- Kiptunor: Most of the UI design, settings, and translations
 - Nerdly: UI Font Choice
 - Hex: Playback options: Play/Pause, seek backward/forward
 - Zeal: Custom Icon
