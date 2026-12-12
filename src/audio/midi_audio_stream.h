@@ -41,6 +41,7 @@ class MIDIAudioStream
     void                     SetAudioFilenamePath(std::string audioFName);
     void                     SetDevice(int devID_Index);
     void                     Start();
+    void                     Pause();
     void                     Close();
 };
 #endif

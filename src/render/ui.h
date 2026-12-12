@@ -3,6 +3,7 @@
 
 #include <string>
 #include <vector>
+#include <atomic>
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -129,6 +130,11 @@ class UI
       std::vector<std::string>   image_files;
       std::vector<std::string>   all_image_files;
       std::vector<SDL_Texture *> image_textures;
+      std::string prev_midi;
+      std::atomic<bool> is_midi_vis_loading_fn = false;
+      std::atomic<bool> is_midi_vis_loaded_fn  = false;
+
+      void MidiVisLoadMidi(const std::string &midi_path);
 
       us_int ImVec4ToUInt(const ImVec4 &color);
 

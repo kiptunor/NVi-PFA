@@ -104,5 +104,6 @@ inline Config::configuration          default_settings = {
     .OR                      = true,
 };
 
+extern NVnoteList Midi_ctx;
 
 #endif

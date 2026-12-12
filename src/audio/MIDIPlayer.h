@@ -35,7 +35,7 @@
 
 
 
-extern NVnoteList Midi_ctx;
+
 
 class MIDIPlayer
 {
@@ -43,17 +43,17 @@ class MIDIPlayer
         std::atomic<bool> is_midi_loaded_fn          = false;
         std::atomic<bool> is_midi_loading_fn         = false;
         std::atomic<bool> is_midi_stream_creating_fn = false;
-        std::string       last_midi_path;
         u64               playback_start_ns;
         void LoadMidi(const std::string &midi_path);
 
 
     public:
         Kasaria   *midi_synth_ctx = nullptr;
+        std::string last_midi_path;
         bool      is_playback_started;
         bool      is_midi_loaded;
         bool      is_midi_loading;
-        bool      is_midi_stream_creating;
+        //bool      is_midi_stream_creating;
         bool      playback_ended;
         u64       saved_position;
         u64       current_player_pos;
@@ -65,6 +65,7 @@ class MIDIPlayer
         ~MIDIPlayer();
 
         void      Init();
+        void      Start();
         void      LoadMidiFile(const std::string &midi_path);
         void      CloseMidi();
         void      LoadDefaultSoundfonts();
@@ -77,12 +78,14 @@ class MIDIPlayer
         void      SetReverbPreset(int rv_pr_idx);
         void      UpdateMidiPos();
         bool      IsActive();
+        bool      IsMidiLoaded();
+        bool      IsStreamCreating();
         bool      IsMIDIEnded();
         f64       GetEndPos();
         f64       GetPrerenderPos();
         bool      IsPrerenderFinished();
         void      Pause();
-        void      UpdateState();
+        //void      UpdateState();
         void      Close();
         void      SetNoteVelSkipping(int low_vel, int high_vel, bool enabled);
         void      SetMidiChunkLimit(int chunk_limit, bool enabled);

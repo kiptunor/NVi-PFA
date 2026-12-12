@@ -97,6 +97,12 @@ MIDIAudioStream::~MIDIAudioStream()
 void MIDIAudioStream::Start()
 {
     SDL_ResumeAudioStreamDevice(stream);
+    Log::debug("Player started.");
+}
+
+void MIDIAudioStream::Pause()
+{
+    SDL_PauseAudioStreamDevice(stream);
 }
 
 void MIDIAudioStream::Close()

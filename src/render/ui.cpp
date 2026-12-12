@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <iterator>
 #include <array>
+#include <thread>
 
 #include <kasaria.h>
 
@@ -212,7 +213,47 @@ constexpr std::array<const char*, KSR_REVERB_PRESET_TOTAL_COUNT> reverbPresetNam
 // clang-format on
 
 
+void UI::MidiVisLoadMidi(const std::string &midi_path)
+{
+    UI::is_midi_vis_loading_fn.store(true, std::memory_order_release);
+    UI::is_midi_vis_loaded_fn.store(false, std::memory_order_release);
+    au_stm->Pause();
+    
+    if(!Midi_ctx.start_parse(midi_path.c_str()))
+    {
+        std::ostringstream temp_msg;
+        temp_msg << "Failed to load '" << midi_path << "'";
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MIDI Loading Error!!!!!", temp_msg.str().c_str(), nullptr);
+        return;
+    }
 
+    // How tf did I missed this for so long ??? :skull:
+    if(live_conf.OR)
+        Midi_ctx.OR();
+
+    if(render_mode == VisualizerHandler::GPU)
+    {
+        std::vector<GpuNote> gpuNotes;
+        Midi_ctx.collect_all_notes(gpuNotes);
+
+        // collect_all_notes leaves sequencer at EOF. Reset for live playback.
+
+        for(int i = 0; i < 128; ++i)
+            Midi_ctx.Note_list[i].clear();
+
+        Midi_ctx.list_seek(0.0);
+
+        GPU_Renderer->SetPendingNotes({});
+        
+        // Hand gpuNotes to renderer/GPU upload.
+        GPU_Renderer->SetPendingNotes(std::move(gpuNotes));
+    }
+
+    prev_midi = midi_path;
+    
+    UI::is_midi_vis_loading_fn.store(false, std::memory_order_release);
+    UI::is_midi_vis_loaded_fn.store(true, std::memory_order_release);
+}
 
 void UI::SetupIconFonts()
 {
@@ -315,6 +356,7 @@ UI::UI(int graphics_mode)
     show_full_path_lost_soundfonts = false;
     ui_theming                     = false;
     selected_reverb_preset = 0;
+    prev_midi = "";
     // Unset for now
     /*
     no_midi_duplicates;
@@ -1677,6 +1719,15 @@ void UI::Render()
                         FileDialogState::save(live_fd_state);
                         MidiPlayer->CloseMidi(); // Close previous MIDI file
                         ImGui::OpenPopup("Loading MIDI...");
+
+                        // Prevent reloading the same midi into the visualizer (From fiile dialog)
+                        if(midi_file != prev_midi)
+                        {
+                            UI::is_midi_vis_loaded_fn.store(false, std::memory_order_release);
+                            std::thread midi_loading_thread(&UI::MidiVisLoadMidi, this, midi_file);
+                            midi_loading_thread.detach();
+                        }
+                       
                         MidiPlayer->LoadMidiFile(midi_file);
 
                         if(no_midi_duplicates)
@@ -1711,6 +1762,14 @@ void UI::Render()
                     MidiList::last_midi_file = live_midi_list[selected_midi_index];
                     MidiList::save(live_midi_list, MidiList::last_midi_file);
                     ImGui::OpenPopup("Loading MIDI...");
+
+                    // Prevent reloading the same midi into the visualizer (From play button)
+                    if(live_midi_list[selected_midi_index] != prev_midi)
+                    {
+                        UI::is_midi_vis_loaded_fn.store(false, std::memory_order_release);
+                        std::thread midi_loading_thread(&UI::MidiVisLoadMidi, this, live_midi_list[selected_midi_index]);
+                        midi_loading_thread.detach();
+                    }
                     MidiPlayer->LoadMidiFile(live_midi_list[selected_midi_index]);
                 }
                 ImGui::PopStyleColor();
@@ -1721,16 +1780,17 @@ void UI::Render()
                     char        buf[32];
                     const float progress = static_cast<float>(Midi_ctx.MIDI_File.current_loaded_track) / static_cast<float>(Midi_ctx.MIDI_File.tracks - 1);
 
-                    sprintf(buf, "Loading track: %d/%d", (int)(progress * Midi_ctx.MIDI_File.tracks - 1), Midi_ctx.MIDI_File.tracks - 1);
+                    sprintf(buf, "Parsing track: %d/%d", (int)(progress * Midi_ctx.MIDI_File.tracks - 1), Midi_ctx.MIDI_File.tracks - 1);
                     ImGui::ProgressBar(progress, ImVec2(0.0f, 0.0f), buf);
 
-                    if(MidiPlayer->is_midi_stream_creating)
+                    if(MidiPlayer->IsStreamCreating())
                         ImGui::ProgressBar(-1.0f * (float)ImGui::GetTime(), ImVec2(0.0f, 0.0f), "Creating MIDI Stream...");
 
-                    if(MidiPlayer->is_midi_loaded)
+                    if(MidiPlayer->IsMidiLoaded() && is_midi_vis_loaded_fn.load())
                     {
                         ImGui::CloseCurrentPopup();
                         main_gui_window = false;
+                        MidiPlayer->Start();
                     }
 
                     ImGui::EndPopup();
@@ -1749,12 +1809,17 @@ void UI::Render()
                 {
                     MidiPlayer->CloseMidi();
 
+                    // I spent so much time figuring out why the heck the MIDI player started before the visualizer had notes available
+                    au_stm->Pause(); // Soo this was the stupid solution
+
                     // Reset note lists
                     for(int i = 0; i < 128; ++i)
                     {
                         Midi_ctx.Note_list[i].clear();
                         std::list<NVnote>().swap(Midi_ctx.Note_list[i]); // Shrink the capacity so the visualization performace is the same when playing new midis
                     }
+
+                    UI::is_midi_vis_loaded_fn.store(false, std::memory_order_release);
                 
                 
                     // Clear previous channel / track colors
@@ -1762,6 +1827,8 @@ void UI::Render()
                 
                     if(render_mode == VisualizerHandler::GPU)
                         GPU_Renderer->SetPendingNotes({});
+
+                    prev_midi = ""; // Clear out the previous midi path
                 }
                 ImGui::PopStyleColor();
 

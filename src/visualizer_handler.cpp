@@ -142,7 +142,7 @@ void VisualizerHandler::ImplSDL_RenderVisLoop()
 
 
     // Repeatedly call this function to start midi playback until the midi loader thread is finished
-    MidiPlayer->UpdateState();
+    //MidiPlayer->UpdateState();
 
 
 
@@ -286,7 +286,7 @@ void VisualizerHandler::ImplSDL_GPU_RenderVisLoop()
     }
 
     // Repeatedly call this function to start midi playback until the midi loader thread is finished
-    MidiPlayer->UpdateState();
+    //MidiPlayer->UpdateState(); // No longer needed
 
     frameRate = gui->fps;
 
@@ -308,11 +308,12 @@ void VisualizerHandler::ImplSDL_GPU_RenderVisLoop()
     f64 eff_scale = (smooth_tick_scale > 0.001) ? smooth_tick_scale : 1.0;
     vis_Tscr = Tscr / eff_scale;
 
+    
     if(MidiPlayer->IsActive())
     {
         MidiPlayer->is_playback_started = true;
-        Midi_ctx.update_to(MidiPlayer->Tplay + Tscr);
-        Midi_ctx.remove_to(MidiPlayer->Tplay);
+        //Midi_ctx.update_to(MidiPlayer->Tplay + Tscr);
+        //Midi_ctx.remove_to(MidiPlayer->Tplay);
     }
     else
         MidiPlayer->is_playback_started = false;

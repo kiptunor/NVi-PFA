@@ -45,7 +45,7 @@ MIDIPlayer::MIDIPlayer()
     is_playback_started        = false;
     playback_ended             = false;
     is_midi_loading            = false;
-    is_midi_stream_creating    = false;
+    //is_midi_stream_creating    = false;
     saved_position             = 0;
     current_player_pos         = 0;
     seek_amount                = 3.0;
@@ -91,34 +91,6 @@ MIDIPlayer::MIDIPlayer()
 
 void MIDIPlayer::LoadMidi(const std::string &midi_path)
 {
-    if(!Midi_ctx.start_parse(midi_path.c_str()))
-    {
-        std::ostringstream temp_msg;
-        temp_msg << "Failed to load '" << midi_path << "'";
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MIDI Loading Error!!!!!", temp_msg.str().c_str(), nullptr);
-        return;
-    }
-
-    MIDIPlayer::is_midi_loading_fn.store(true, std::memory_order_release);
-
-    // How tf did I missed this for so long ??? :skull:
-    if(live_conf.OR)
-        Midi_ctx.OR();
-
-
-    std::vector<GpuNote> gpuNotes;
-    Midi_ctx.collect_all_notes(gpuNotes);
-    
-    // collect_all_notes leaves sequencer at EOF. Reset for live playback.
-    Midi_ctx.list_seek(0.0);
-    
-    for(int i = 0; i < 128; ++i)
-        Midi_ctx.Note_list[i].clear();
-    
-    // Hand gpuNotes to renderer/GPU upload.
-    GPU_Renderer->SetPendingNotes(std::move(gpuNotes));
-
-
     // - - - - [Create new MIDI stream] - - - -
 
 
@@ -239,35 +211,27 @@ void MIDIPlayer::CloseMidi()
     is_midi_loaded = false;
 }
 
-void MIDIPlayer::UpdateState()
+void MIDIPlayer::Start()
 {
-    is_midi_stream_creating = is_midi_stream_creating_fn.load();
+    MIDIPlayer::is_midi_loaded = true;
 
-    // This function is called every frame and the check below fires only once the midi was loaded
-    if(is_midi_loaded_fn.exchange(false))
-    {
-        MIDIPlayer::is_midi_loaded = true;
+    // Set the note velocity skipping filter everytime the midi was laoded
+    ksr_config_set_note_skipping(midi_synth_ctx, live_conf.vel_min, live_conf.vel_max, live_conf.vel_filter);
 
-        // Set the note velocity skipping filter everytime the midi was laoded
-        ksr_config_set_note_skipping(midi_synth_ctx, live_conf.vel_min, live_conf.vel_max, live_conf.vel_filter);
+    if(loaded_config.audio_drv_name == "disk")
+        au_stm->SetDevice(0); // No actual audio device needed
 
-        if(loaded_config.audio_drv_name == "disk")
-            au_stm->SetDevice(0); // No actual audio device needed
+    // Start playback
+    // ksr_player_begin(midi_synth_ctx, false); // and don't wait for this to finish the entire midi
+    au_stm->Start();
 
-        // Start playback
-        // ksr_player_begin(midi_synth_ctx, false); // and don't wait for this to finish the entire midi
-        au_stm->Start();
+    // Reset playback variables
+    Tplay                    = 0.0;
+    is_paused                = false;
+    playback_ended           = false; // Allow the playback to start with the audio playback
 
-        Log::debug("Player started.");
-
-        // Reset playback variables
-        Tplay                    = 0.0;
-        is_paused                = false;
-        playback_ended           = false; // Allow the playback to start with the audio playback
-
-        // Update current midi path
-        MidiList::last_midi_file = last_midi_path;
-    }
+    // Update current midi path
+    MidiList::last_midi_file = last_midi_path;
 }
 
 void MIDIPlayer::Seek_lazy(f64 seconds)
@@ -415,6 +379,16 @@ void MIDIPlayer::ExportAudio(std::string fname)
     }
 
     encoder.close();
+}
+
+bool MIDIPlayer::IsMidiLoaded()
+{
+    return is_midi_loaded_fn.load();
+}
+
+bool MIDIPlayer::IsStreamCreating()
+{
+    return is_midi_stream_creating_fn.load();
 }
 
 void MIDIPlayer::SetReverbPreset(int rv_pr_idx)
