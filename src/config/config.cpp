@@ -130,6 +130,9 @@ Config::configuration Config::Load()
 
     nlohmann::json limiter_obj          = effects_obj.value("audioLimiter",   nlohmann::json::object());
     in_conf.audio_limiter               = limiter_obj.value("enabled",        default_settings.audio_limiter);
+
+    nlohmann::json extra_obj            = json_in.value("extra", nlohmann::json::object());
+    in_conf.free_player_feature         = extra_obj.value("freePlayer", default_settings.free_player_feature);
     // clang-format on
 
     return in_conf;
@@ -221,6 +224,10 @@ void Config::Save(configuration config)
                         }
                     }
                 }
+            }
+        },
+        { "extra", {
+                { "freePlayer", config.free_player_feature }
             }
         }
     };

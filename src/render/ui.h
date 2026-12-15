@@ -83,7 +83,10 @@ class UI
     int                      current_audio_drv;
     int                      midi_chunk_size;
     int                      audio_frame_size;
+    int                      prog_idx;
+    int                      chan_idx;
     f32                      current_midi_pos_sl;
+    bool                     show_free_player_section;
     bool                     velocity_filter;
     bool                     loop_colors;
     bool                     overlap_remover;
@@ -124,6 +127,7 @@ class UI
     void UpdateWidgetValues();
     static ImVec4 Irgba2ImVec4(int r, int g, int b, int a);
     static ImVec4 UIntToImVec4(u_int rgb);
+    bool IsTextInputFocused();
 
   private:
       std::vector<std::string>   checked_soundfonts;

@@ -52,6 +52,7 @@ class Config
         bool                     audio_limiter;
         bool                     vel_filter;
         bool                     use_default_paths;
+        bool                     free_player_feature;
         bool                     is_custom_ch_colors;     // Only for internal use!!!
         bool                     use_default_colors;      // Only for internal use!!!
         bool                     dont_show_missing_files; // Only for internal use!!!

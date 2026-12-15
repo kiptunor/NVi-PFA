@@ -117,23 +117,37 @@ void     MIDIAudioStream::callback(void *userdata, SDL_AudioStream *stream, int 
 {
     Kasaria *ksr_ctx_cb = (Kasaria *)userdata;
     (void)total_amount;
-
+    
     if(additional_amount == 0)
         return;
-
-    int frames = additional_amount / (int)(sizeof(f32) * 2); // stereo float
-    f32 raw_audio[live_conf.audio_frame_size * 2];
-
+    
+    int frames = additional_amount / (int)(sizeof(f32) * 2);
+    
+    f32 player_audio[live_conf.audio_frame_size * 2];
+    f32 synth_audio[live_conf.audio_frame_size * 2];
+    
     while(frames > 0)
     {
         int chunk = frames > live_conf.audio_frame_size ? live_conf.audio_frame_size : frames;
-
+    
+        // Render player
         if(ksr_ctx_cb)
-            ksr_player_render(ksr_ctx_cb, raw_audio, chunk);
+            ksr_player_render(ksr_ctx_cb, player_audio, chunk);
         else
-            memset(raw_audio, 0, (size_t)chunk * 2 * sizeof(f32));
-
-        SDL_PutAudioStreamData(stream, raw_audio, chunk * 2 * sizeof(f32));
+            memset(player_audio, 0, chunk * 2 * sizeof(f32));
+    
+        // Render synth
+        if(free_player && free_player->free_player_synth)
+            ksr_render_float(free_player->free_player_synth, synth_audio, chunk);
+        else
+            memset(synth_audio, 0, chunk * 2 * sizeof(f32));
+    
+        // Mix both audio sources
+        for(int i = 0; i < chunk * 2; i++)
+            player_audio[i] += synth_audio[i];
+    
+        SDL_PutAudioStreamData(stream, player_audio, chunk * 2 * sizeof(f32));
+    
         frames -= chunk;
     }
 }

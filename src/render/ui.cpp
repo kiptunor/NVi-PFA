@@ -355,8 +355,10 @@ UI::UI(int graphics_mode)
     show_full_path_lost_midis      = false;
     show_full_path_lost_soundfonts = false;
     ui_theming                     = false;
-    selected_reverb_preset = 0;
-    prev_midi = "";
+    selected_reverb_preset         = 0;
+    prog_idx                       = 0;
+    chan_idx                       = 0;
+    prev_midi                      = "";
     // Unset for now
     /*
     no_midi_duplicates;
@@ -1392,6 +1394,11 @@ void UI::AndroidUIRescale()
 
 */
 
+bool UI::IsTextInputFocused()
+{
+    return ImGui::GetIO().WantTextInput;
+}
+
 ImVec4 UI::Irgba2ImVec4(int r, int g, int b, int a)
 {
     return ImVec4(r / 255.0f, g / 255.0f, b / 255.0f, a / 255.0f);
@@ -1463,32 +1470,33 @@ void UI::UpdateWidgetValues()
     }
 
 
-    current_audio_dev       = live_conf.audio_device_index;
-    loop_colors             = live_conf.loop_colors;
-    overlap_remover         = live_conf.OR;
-    velocity_filter         = live_conf.vel_filter;
-    live_note_speed         = live_conf.note_speed;
-    min_velocity            = live_conf.vel_min;
-    max_velocity            = live_conf.vel_max;
-    last_midi_path          = live_fd_state.midi_path;
-    last_midi_file          = MidiList::last_midi_file;
-    vsync                   = live_conf.vsync;
-    internal_logging        = live_conf.internal_log_buffer;
-    log_to_file             = live_conf.log_to_file;
-    fps                     = live_conf.fps;
-    soundfont_paths         = live_conf.extra_sf_paths;
-    last_sf_path            = live_fd_state.soundfont_path;
-    no_midi_duplicates      = live_conf.no_midi_duplicates;
-    vertical_lines          = live_conf.draw_vertical_lines;
-    meas_lines              = live_conf.draw_measure_lines;
-    no_soundfont_duplicates = live_conf.no_soundfont_duplicates;
-    background_image        = live_conf.background_image;
-    ui_theming              = live_conf.custom_ui_theme;
-    overlapping_notes       = live_conf.overlapping_notes;
-    midi_chunk_limiter      = live_conf.midi_chunk_limiter;
-    overlay_stats_window    = live_conf.overlay_stats;
-    selected_reverb_preset  = live_conf.reverb_preset_idx;
-    live_soundfont_list     = loaded_soundfont_list;
+    current_audio_dev        = live_conf.audio_device_index;
+    loop_colors              = live_conf.loop_colors;
+    overlap_remover          = live_conf.OR;
+    velocity_filter          = live_conf.vel_filter;
+    live_note_speed          = live_conf.note_speed;
+    min_velocity             = live_conf.vel_min;
+    max_velocity             = live_conf.vel_max;
+    last_midi_path           = live_fd_state.midi_path;
+    last_midi_file           = MidiList::last_midi_file;
+    vsync                    = live_conf.vsync;
+    internal_logging         = live_conf.internal_log_buffer;
+    log_to_file              = live_conf.log_to_file;
+    fps                      = live_conf.fps;
+    soundfont_paths          = live_conf.extra_sf_paths;
+    last_sf_path             = live_fd_state.soundfont_path;
+    no_midi_duplicates       = live_conf.no_midi_duplicates;
+    vertical_lines           = live_conf.draw_vertical_lines;
+    meas_lines               = live_conf.draw_measure_lines;
+    no_soundfont_duplicates  = live_conf.no_soundfont_duplicates;
+    background_image         = live_conf.background_image;
+    ui_theming               = live_conf.custom_ui_theme;
+    overlapping_notes        = live_conf.overlapping_notes;
+    midi_chunk_limiter       = live_conf.midi_chunk_limiter;
+    overlay_stats_window     = live_conf.overlay_stats;
+    selected_reverb_preset   = live_conf.reverb_preset_idx;
+    live_soundfont_list      = loaded_soundfont_list;
+    show_free_player_section = live_conf.free_player_feature;
 }
 
 void UI::Render()
@@ -1739,7 +1747,13 @@ void UI::Render()
                                 selected_midi_index++;
                             }
                             else
+                            {
+                                for(size_t i = 0; i < live_midi_list.size(); i++)
+                                    if(live_midi_list[i] == midi_file)
+                                        selected_midi_index = (int)i;
+                                
                                 Log::info("Same midi already exists");
+                            }
                         }
                         else
                         {
@@ -1810,7 +1824,7 @@ void UI::Render()
                     MidiPlayer->CloseMidi();
 
                     // I spent so much time figuring out why the heck the MIDI player started before the visualizer had notes available
-                    au_stm->Pause(); // Soo this was the stupid solution
+                    //au_stm->Pause(); // Soo this was the stupid solution
 
                     // Reset note lists
                     for(int i = 0; i < 128; ++i)
@@ -2859,6 +2873,36 @@ void UI::Render()
                             live_conf.overlapping_notes = overlapping_notes;
                             MidiPlayer->SetOverlappingNotes(live_conf.overlapping_notes);
                         }
+
+                        if(show_free_player_section)
+                        {
+                            if(ImGui::CollapsingHeader("Free Player"))
+                            {
+                                static const int progMin = 0;
+                                static const int progMax = 128;
+                                if(ImGui::InputInt("Program", &prog_idx))
+                                {
+                                    prog_idx = std::clamp(prog_idx, progMin, progMax);
+                                    free_player->SwitchBank(prog_idx);
+                                }
+
+                                
+                                const int chMin = 0;
+                                const int chMax = 15;
+                                if(ImGui::InputInt("MIDI Channel", &chan_idx))
+                                {
+                                    chan_idx = std::clamp(chan_idx, chMin, chMax);
+                                    free_player->SwitchChannel(chan_idx);
+                                }
+                            }
+                            
+                            if(ImGui::BeginItemTooltip())
+                            {
+                                ImGui::Text("Congratulations!\nYou found a hidden feature!!! :D");
+                                ImGui::EndTooltip();
+                            }
+                        }
+                        
                         ImGui::EndTabItem();
                     }
                     /*

@@ -143,7 +143,8 @@ APP_ENTRY(int argc, char *argv[])
     // Required for when the user wants to change the audio device
     //availableAudioDevices = Playback::GetAudioOutputs();
 
-    MidiPlayer = new MIDIPlayer();
+    MidiPlayer  = new MIDIPlayer();
+    free_player = new FreeMIDIPlayer();
 
     au_stm = new MIDIAudioStream(loaded_config.audio_drv_name, MidiPlayer->midi_synth_ctx);
 
@@ -156,7 +157,10 @@ APP_ENTRY(int argc, char *argv[])
 
     //MIDIPlayer::Init();
 
+    au_stm->Start();
+
     MidiPlayer->LoadEnabledSoundfonts(loaded_soundfont_list);
+    free_player->LoadSoundfonts(loaded_soundfont_list);
 
     // Let the user know if midi or soundfont files are missing
     if(!loaded_config.dont_show_missing_files)

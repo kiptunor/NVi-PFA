@@ -327,15 +327,14 @@ void VisualizerHandler::ImplSDL_GPU_RenderVisLoop()
 
 
 #ifndef PLATFORM_ANDROID
-        // Allow keyboard input only if the main window is not on display
-        // This avoids playback control interferance when typing into the search boxes
-        if(!gui->main_gui_window)
+        if(Evt.type == SDL_EVENT_KEY_DOWN)
         {
-            if(Evt.type == SDL_EVENT_KEY_DOWN)
+            if(!Evt.key.repeat && !gui->IsTextInputFocused() && live_conf.free_player_feature)
+                free_player->HandleNoteOnKeys(Evt.key.key);
+            
+            SDL_Keymod mods = SDL_GetModState();
+            switch(Evt.key.key)
             {
-                SDL_Keymod mods = SDL_GetModState();
-                switch(Evt.key.key)
-                {
                 case SDLK_SPACE:
                     MidiPlayer->Pause();
                     break;
@@ -346,7 +345,8 @@ void VisualizerHandler::ImplSDL_GPU_RenderVisLoop()
                     MidiPlayer->Seek_lazy(MidiPlayer->seek_amount);
                     break;
                 case SDLK_D: // Only for development purposes
-                    gui->show_demo_window = true;
+                    if(mods & SDL_KMOD_CTRL)
+                        gui->show_demo_window = true;
                     break;
                 case SDLK_RETURN:
                     if(mods & SDL_KMOD_RALT)
@@ -356,11 +356,40 @@ void VisualizerHandler::ImplSDL_GPU_RenderVisLoop()
                     }
                     break;
                 break;
-                case SDLK_Q:
-                    vis->keep_running = false;
+                case SDLK_P:
+                    if(mods & SDL_KMOD_RALT)
+                    {
+                        live_conf.free_player_feature = true;
+                        gui->show_free_player_section = live_conf.free_player_feature;
+                        Config::Save(live_conf);
+                    }
                     break;
-                }
+                break;
+                case SDLK_L:
+                    if(mods & SDL_KMOD_RALT)
+                    {
+                        free_player->PlayAllNoteOff();
+                        live_conf.free_player_feature = false;
+                        gui->show_free_player_section = live_conf.free_player_feature;
+                        Config::Save(live_conf);
+                    }
+                    break;
+                break;
+                case SDLK_R:
+                    if(mods & SDL_KMOD_LALT && live_conf.free_player_feature)
+                    {
+                        free_player->ResetNotes();
+                    }
+                    break;
+                break;
+                // case SDLK_Q:
+                //     vis->keep_running = false;
+                //     break;
             }
+        }
+        if(Evt.type == SDL_EVENT_KEY_UP && !gui->IsTextInputFocused() && live_conf.free_player_feature)
+        {
+            free_player->HandleNoteOffKeys(Evt.key.key);
         }
 
         if(Evt.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
@@ -406,8 +435,9 @@ VisualizerHandler::~VisualizerHandler()
         Log::error("", "SDL_GetError(): %s", sdl_err);
         exit_code = 1;
     }
-    delete MidiPlayer;
     delete au_stm;
+    delete MidiPlayer;
+    delete free_player;
     delete gui;
 
     if(GPU_Renderer->IsInit())
@@ -420,6 +450,7 @@ VisualizerHandler::~VisualizerHandler()
 
     // No dangling pointer class
     MidiPlayer       = nullptr;
+    free_player      = nullptr;
     au_stm           = nullptr;
     DefaultRenderer  = nullptr;
     GPU_Renderer     = nullptr;

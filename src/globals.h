@@ -5,6 +5,7 @@
 #include <SDL3/SDL.h>
 
 #include "audio/MIDIPlayer.h"
+#include "audio/free_player.h"
 #include "audio/midi_audio_stream.h"
 #include "config/config.h"
 #include "config/file_dialog_state.h"
@@ -32,6 +33,7 @@ inline Config::configuration          live_conf;
 inline std::vector<std::string>       live_midi_list;
 inline std::vector<std::string>       loaded_midi_list;
 inline VisualizerHandler *vis;
+inline FreeMIDIPlayer *free_player;
 inline SDLRenderer                   *DefaultRenderer;
 inline SDL_GPURenderer               *GPU_Renderer;
 inline SDL_Window                    *main_win;
@@ -88,6 +90,7 @@ inline Config::configuration          default_settings = {
     .audio_limiter           = true,
     .vel_filter              = false,
     .use_default_paths       = true,
+    .free_player_feature     = false,
     .background_image        = false,
     .no_midi_duplicates      = false,
     .no_soundfont_duplicates = false,
